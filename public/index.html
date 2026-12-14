@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나의 일기장</title>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e8eef2; color: #1d2b45; font-family: 'Gowun Batang', serif; }
+  main { max-width: 900px; margin: auto; padding: 24px 16px; display: grid; grid-template-columns: 280px 1fr; gap: 20px; align-items: start; }
+  h1 { grid-column: 1 / -1; margin: 0; }
+  input, textarea, button { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid #1d2b45; background: #fff; border-radius: 4px; padding: 7px 14px; }
+  button.primary { background: #1d2b45; color: #fff; }
+  ul { list-style: none; margin: 12px 0 0; padding: 0; }
+  li button { width: 100%; text-align: left; border: 0; border-bottom: 1px solid #c5d1dc; border-radius: 0; background: none; }
+  li button[aria-current="true"] { background: #fff; }
+  li small { display: block; color: #5b6b85; }
+  form { background: #fff; padding: 20px; border-radius: 4px; display: grid; gap: 12px; }
+  form input { border: 0; border-bottom: 1px solid #c5d1dc; padding: 6px 0; }
+  textarea { border: 0; resize: vertical; min-height: 360px; line-height: 32px;
+    background: repeating-linear-gradient(#fff 0 31px, #c5d1dc 31px 32px); background-attachment: local; }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>나의 일기장</h1>
+  <nav>
+    <button id="newBtn" class="primary">새 일기 쓰기</button>
+    <ul id="list"></ul>
+  </nav>
+  <form id="form">
+    <input type="date" id="date" required aria-label="날짜">
+    <input id="title" placeholder="제목" required aria-label="제목">
+    <textarea id="content" placeholder="오늘 있었던 일을 적어 보세요." required aria-label="내용"></textarea>
+    <p id="status" role="status"></p>
+    <div class="actions">
+      <button type="button" id="delBtn" hidden>삭제하기</button>
+      <button class="primary" id="saveBtn">저장하기</button>
+    </div>
+  </form>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let items = [];
+let currentId = null;
+
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || '요청에 실패했습니다.');
+  return data;
+}
+
+function select(item) {
+  currentId = item ? item._id : null;
+  $('date').value = item ? item.date : new Date().toLocaleDateString('sv');
+  $('title').value = item ? item.title : '';
+  $('content').value = item ? item.content : '';
+  $('delBtn').hidden = !item;
+  $('saveBtn').textContent = item ? '수정하기' : '저장하기';
+  $('status').textContent = '';
+  render();
+}
+
+function render() {
+  $('list').replaceChildren(...items.map((item) => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    const date = document.createElement('small');
+    date.textContent = item.date;
+    btn.append(date, item.title); // 텍스트로만 넣어 XSS 방지
+    btn.setAttribute('aria-current', item._id === currentId);
+    btn.onclick = () => select(item);
+    li.append(btn);
+    return li;
+  }));
+  if (!items.length) $('list').textContent = '아직 일기가 없습니다. 첫 일기를 써 보세요.';
+}
+
+async function load() { items = await api('/api/diaries'); render(); }
+const showError = (e) => { $('status').textContent = e.message; };
+
+$('newBtn').onclick = () => select(null);
+
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('saveBtn').disabled = true;
+  try {
+    const body = { date: $('date').value, title: $('title').value, content: $('content').value };
+    if (currentId) await api('/api/diaries/' + currentId, 'PUT', body);
+    else currentId = (await api('/api/diaries', 'POST', body))._id;
+    await load();
+    select(items.find((i) => i._id === currentId));
+    $('status').textContent = '저장했습니다.';
+  } catch (err) { showError(err); }
+  $('saveBtn').disabled = false;
+};
+
+$('delBtn').onclick = async () => {
+  if (!confirm('이 일기를 삭제할까요?')) return;
+  try {
+    await api('/api/diaries/' + currentId, 'DELETE');
+    await load();
+    select(null);
+  } catch (err) { showError(err); }
+};
+
+select(null);
+load().catch(showError);
+</script>
+</body>
+</html>
